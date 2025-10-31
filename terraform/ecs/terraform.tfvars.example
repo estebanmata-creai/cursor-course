@@ -1,0 +1,142 @@
+# =============================================================================
+# ECS Configuration Example
+# =============================================================================
+# Copy this file to terraform.tfvars and customize the values
+# =============================================================================
+
+# =============================================================================
+# General Configuration
+# =============================================================================
+
+project_name = "ecommerce"
+environment  = "production"
+owner        = "DevOps Team"
+domain_name  = "yourdomain.com"
+
+# =============================================================================
+# Network Configuration
+# =============================================================================
+
+# These values should be provided by the VPC module
+vpc_id = "vpc-1234567890abcdef0"
+private_subnet_ids = [
+  "subnet-1234567890abcdef0",
+  "subnet-0987654321fedcba0",
+  "subnet-abcdef1234567890"
+]
+
+backend_security_group_id = "sg-1234567890abcdef0"
+frontend_security_group_id = "sg-0987654321fedcba0"
+
+# =============================================================================
+# Load Balancer Configuration
+# =============================================================================
+
+# These values should be provided by the ALB module
+backend_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/ecommerce-backend-tg/1234567890123456"
+frontend_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/ecommerce-frontend-tg/1234567890123456"
+
+# =============================================================================
+# Backend Configuration
+# =============================================================================
+
+backend_image = "ghcr.io/your-org/ecommerce/backend:latest"
+backend_port  = 8000
+backend_cpu   = 1024
+backend_memory = 2048
+backend_desired_count = 2
+backend_log_level = "INFO"
+
+# =============================================================================
+# Frontend Configuration
+# =============================================================================
+
+frontend_image = "ghcr.io/your-org/ecommerce/frontend:latest"
+frontend_port  = 3000
+frontend_cpu   = 512
+frontend_memory = 1024
+frontend_desired_count = 2
+
+# =============================================================================
+# Auto Scaling Configuration - Backend
+# =============================================================================
+
+backend_min_capacity = 1
+backend_max_capacity = 20
+backend_target_cpu_utilization = 70
+backend_target_memory_utilization = 80
+
+# =============================================================================
+# Auto Scaling Configuration - Frontend
+# =============================================================================
+
+frontend_min_capacity = 1
+frontend_max_capacity = 10
+frontend_target_cpu_utilization = 70
+frontend_target_memory_utilization = 80
+
+# =============================================================================
+# Database Configuration
+# =============================================================================
+
+# These values should be provided by the RDS and Redis modules
+database_url = "postgresql://username:password@host:5432/database"
+redis_url    = "redis://:password@host:6379/0"
+
+# =============================================================================
+# Secrets Configuration
+# =============================================================================
+
+# These values should be provided by AWS Secrets Manager
+secret_key_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ecommerce/secret-key"
+jwt_secret_key_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:ecommerce/jwt-secret-key"
+
+# =============================================================================
+# Logging Configuration
+# =============================================================================
+
+log_retention_days = 30
+
+# =============================================================================
+# Monitoring Configuration
+# =============================================================================
+
+alarm_actions = [
+  "arn:aws:sns:us-east-1:123456789012:ecommerce-alerts"
+]
+
+# =============================================================================
+# Rolling Deployment Configuration
+# =============================================================================
+
+deployment_maximum_percent = 200
+deployment_minimum_healthy_percent = 50
+deployment_circuit_breaker_enabled = true
+deployment_circuit_breaker_rollback = true
+
+# =============================================================================
+# Health Check Configuration
+# =============================================================================
+
+health_check_grace_period_seconds = 30
+health_check_interval = 30
+health_check_timeout = 5
+health_check_retries = 3
+health_check_start_period = 60
+
+# =============================================================================
+# Service Discovery Configuration
+# =============================================================================
+
+service_discovery_ttl = 10
+service_discovery_routing_policy = "MULTIVALUE"
+
+# =============================================================================
+# Additional Tags
+# =============================================================================
+
+additional_tags = {
+  CostCenter = "Engineering"
+  Project    = "E-commerce Platform"
+  Team       = "Backend Team"
+}

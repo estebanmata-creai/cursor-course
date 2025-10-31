@@ -1,0 +1,257 @@
+# =============================================================================
+# Security-focused GitHub Actions Workflow
+# =============================================================================
+# This workflow focuses on security scanning and vulnerability assessment
+# =============================================================================
+
+name: Backend Security Scan
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'  # Run every Monday at 2 AM
+  push:
+    branches: [ main, develop ]
+    paths:
+      - 'backend/**'
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'backend/**'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/backend
+
+jobs:
+  # =============================================================================
+  # Job 1: Dependency Security Scan
+  # =============================================================================
+  dependency-scan:
+    name: Dependency Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install safety pip-audit
+
+      - name: Run Safety scan
+        run: |
+          cd backend
+          safety check --json --output safety-report.json
+          safety check --full-report
+
+      - name: Run pip-audit
+        run: |
+          cd backend
+          pip-audit --format=json --output=pip-audit-report.json
+          pip-audit --desc
+
+      - name: Upload dependency scan reports
+        uses: actions/upload-artifact@v3
+        with:
+          name: dependency-scan-reports
+          path: backend/safety-report.json,backend/pip-audit-report.json
+
+  # =============================================================================
+  # Job 2: Code Security Scan
+  # =============================================================================
+  code-scan:
+    name: Code Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install bandit semgrep
+
+      - name: Run Bandit scan
+        run: |
+          cd backend
+          bandit -r src/ -f json -o bandit-report.json
+          bandit -r src/ -f txt
+
+      - name: Run Semgrep scan
+        run: |
+          cd backend
+          semgrep --config=auto --json --output=semgrep-report.json src/
+          semgrep --config=auto src/
+
+      - name: Upload code scan reports
+        uses: actions/upload-artifact@v3
+        with:
+          name: code-scan-reports
+          path: backend/bandit-report.json,backend/semgrep-report.json
+
+  # =============================================================================
+  # Job 3: Container Security Scan
+  # =============================================================================
+  container-scan:
+    name: Container Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Docker image
+        run: |
+          cd backend
+          docker build -f Dockerfile.optimized --target production -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:security-scan .
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:security-scan
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v2
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Run Snyk container scan
+        uses: snyk/actions/docker@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:security-scan
+          args: --severity-threshold=high
+
+  # =============================================================================
+  # Job 4: Security Report Generation
+  # =============================================================================
+  security-report:
+    name: Generate Security Report
+    runs-on: ubuntu-latest
+    needs: [dependency-scan, code-scan, container-scan]
+    if: always()
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v3
+        with:
+          path: ./artifacts
+
+      - name: Generate security report
+        run: |
+          python -c "
+          import json
+          import os
+          
+          report = {
+              'timestamp': '$(date -u +%Y-%m-%dT%H:%M:%SZ)',
+              'repository': '${{ github.repository }}',
+              'commit': '${{ github.sha }}',
+              'branch': '${{ github.ref_name }}',
+              'security_scan_results': {}
+          }
+          
+          # Process dependency scan results
+          if os.path.exists('./artifacts/dependency-scan-reports/safety-report.json'):
+              with open('./artifacts/dependency-scan-reports/safety-report.json', 'r') as f:
+                  safety_data = json.load(f)
+                  report['security_scan_results']['dependency_scan'] = {
+                      'vulnerabilities': len(safety_data.get('vulnerabilities', [])),
+                      'status': 'PASS' if len(safety_data.get('vulnerabilities', [])) == 0 else 'FAIL'
+                  }
+          
+          # Process code scan results
+          if os.path.exists('./artifacts/code-scan-reports/bandit-report.json'):
+              with open('./artifacts/code-scan-reports/bandit-report.json', 'r') as f:
+                  bandit_data = json.load(f)
+                  report['security_scan_results']['code_scan'] = {
+                      'high_severity': len([r for r in bandit_data.get('results', []) if r.get('issue_severity') == 'HIGH']),
+                      'medium_severity': len([r for r in bandit_data.get('results', []) if r.get('issue_severity') == 'MEDIUM']),
+                      'low_severity': len([r for r in bandit_data.get('results', []) if r.get('issue_severity') == 'LOW']),
+                      'status': 'PASS' if len([r for r in bandit_data.get('results', []) if r.get('issue_severity') in ['HIGH', 'MEDIUM']]) == 0 else 'FAIL'
+                  }
+          
+          # Save report
+          with open('security-report.json', 'w') as f:
+              json.dump(report, f, indent=2)
+          "
+
+      - name: Upload security report
+        uses: actions/upload-artifact@v3
+        with:
+          name: security-report
+          path: security-report.json
+
+      - name: Comment security report on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const fs = require('fs');
+            try {
+              const report = JSON.parse(fs.readFileSync('security-report.json', 'utf8'));
+              
+              let comment = '## 🔒 Security Scan Report\n\n';
+              comment += `**Scan Date**: ${report.timestamp}\n`;
+              comment += `**Commit**: ${report.commit}\n`;
+              comment += `**Branch**: ${report.branch}\n\n`;
+              
+              if (report.security_scan_results.dependency_scan) {
+                const dep = report.security_scan_results.dependency_scan;
+                comment += `### 📦 Dependency Scan: ${dep.status}\n`;
+                comment += `- Vulnerabilities found: ${dep.vulnerabilities}\n\n`;
+              }
+              
+              if (report.security_scan_results.code_scan) {
+                const code = report.security_scan_results.code_scan;
+                comment += `### 🔍 Code Scan: ${code.status}\n`;
+                comment += `- High severity: ${code.high_severity}\n`;
+                comment += `- Medium severity: ${code.medium_severity}\n`;
+                comment += `- Low severity: ${code.low_severity}\n\n`;
+              }
+              
+              github.rest.issues.createComment({
+                issue_number: context.issue.number,
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                body: comment
+              });
+            } catch (error) {
+              console.log('Could not generate security report:', error);
+            }

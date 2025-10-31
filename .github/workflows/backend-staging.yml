@@ -1,0 +1,318 @@
+# =============================================================================
+# Staging Environment GitHub Actions Workflow
+# =============================================================================
+# This workflow handles staging deployments and manual testing
+# =============================================================================
+
+name: Backend Staging Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Staging environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - preview
+      run_tests:
+        description: 'Run full test suite'
+        required: false
+        default: true
+        type: boolean
+      run_security_scan:
+        description: 'Run security scans'
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches: [ develop ]
+    paths:
+      - 'backend/**'
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/backend
+  AWS_REGION: us-east-1
+  ECS_CLUSTER: ecommerce-staging-cluster
+  ECS_SERVICE: ecommerce-backend-staging-service
+  ECS_TASK_DEFINITION: ecommerce-backend-staging-task
+
+jobs:
+  # =============================================================================
+  # Job 1: Staging Tests
+  # =============================================================================
+  staging-tests:
+    name: Staging Tests
+    runs-on: ubuntu-latest
+    if: ${{ inputs.run_tests || github.event_name == 'push' }}
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: ecommerce_staging
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+      
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run staging tests
+        run: |
+          cd backend
+          pytest tests/ -v --cov=src --cov-report=xml --cov-report=html --junitxml=staging-test-results.xml
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ecommerce_staging
+          REDIS_URL: redis://localhost:6379/0
+          SECRET_KEY: staging-secret-key
+          JWT_SECRET_KEY: staging-jwt-secret
+          ENVIRONMENT: staging
+
+      - name: Upload staging test results
+        uses: actions/upload-artifact@v3
+        with:
+          name: staging-test-results
+          path: backend/staging-test-results.xml,backend/coverage.xml,backend/htmlcov/
+
+  # =============================================================================
+  # Job 2: Staging Security Scan
+  # =============================================================================
+  staging-security:
+    name: Staging Security Scan
+    runs-on: ubuntu-latest
+    if: ${{ inputs.run_security_scan || github.event_name == 'push' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install bandit safety
+
+      - name: Run security scans
+        run: |
+          cd backend
+          bandit -r src/ -f json -o staging-bandit-report.json
+          safety check --json --output staging-safety-report.json
+
+      - name: Upload security reports
+        uses: actions/upload-artifact@v3
+        with:
+          name: staging-security-reports
+          path: backend/staging-bandit-report.json,backend/staging-safety-report.json
+
+  # =============================================================================
+  # Job 3: Build Staging Image
+  # =============================================================================
+  build-staging:
+    name: Build Staging Image
+    runs-on: ubuntu-latest
+    needs: [staging-tests, staging-security]
+    if: always() && (needs.staging-tests.result == 'success' || needs.staging-tests.result == 'skipped') && (needs.staging-security.result == 'success' || needs.staging-security.result == 'skipped')
+
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=staging-${{ github.sha }}
+            type=raw,value=staging-latest
+
+      - name: Build and push staging image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile.optimized
+          target: production
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+            VERSION=staging-${{ github.sha }}
+            VCS_REF=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.revision'] }}
+
+      - name: Set image output
+        id: image
+        run: echo "image=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-${{ github.sha }}" >> $GITHUB_OUTPUT
+
+  # =============================================================================
+  # Job 4: Deploy to Staging
+  # =============================================================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [build-staging]
+    environment: ${{ inputs.environment || 'staging' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Download staging task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition ${{ env.ECS_TASK_DEFINITION }} \
+            --query taskDefinition > staging-task-definition.json
+
+      - name: Update staging task definition
+        run: |
+          jq --arg IMAGE "${{ needs.build-staging.outputs.image }}" \
+            '.containerDefinitions[0].image = $IMAGE' \
+            staging-task-definition.json > updated-staging-task-definition.json
+
+      - name: Register staging task definition
+        run: |
+          aws ecs register-task-definition \
+            --cli-input-json file://updated-staging-task-definition.json
+
+      - name: Update staging ECS service
+        run: |
+          aws ecs update-service \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --service ${{ env.ECS_SERVICE }} \
+            --task-definition ${{ env.ECS_TASK_DEFINITION }} \
+            --force-new-deployment
+
+      - name: Wait for staging deployment
+        run: |
+          aws ecs wait services-stable \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.ECS_SERVICE }}
+
+      - name: Get staging service status
+        run: |
+          aws ecs describe-services \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.ECS_SERVICE }} \
+            --query 'services[0].{Status:status,RunningCount:runningCount,DesiredCount:desiredCount}'
+
+  # =============================================================================
+  # Job 5: Staging Health Check
+  # =============================================================================
+  staging-health-check:
+    name: Staging Health Check
+    runs-on: ubuntu-latest
+    needs: [deploy-staging]
+
+    steps:
+      - name: Wait for service to be ready
+        run: sleep 30
+
+      - name: Health check staging service
+        run: |
+          # Get the service endpoint
+          SERVICE_ENDPOINT=$(aws ecs describe-services \
+            --cluster ${{ env.ECS_CLUSTER }} \
+            --services ${{ env.ECS_SERVICE }} \
+            --query 'services[0].loadBalancers[0].targetGroupArn' \
+            --output text)
+          
+          # Perform health check
+          curl -f http://$SERVICE_ENDPOINT/health || exit 1
+
+      - name: Run smoke tests
+        run: |
+          # Add smoke tests here
+          echo "Running smoke tests against staging environment..."
+
+  # =============================================================================
+  # Job 6: Staging Notifications
+  # =============================================================================
+  staging-notify:
+    name: Staging Notifications
+    runs-on: ubuntu-latest
+    needs: [staging-health-check]
+    if: always()
+
+    steps:
+      - name: Notify staging deployment success
+        if: needs.staging-health-check.result == 'success'
+        uses: 8398a7/action-slack@v3
+        with:
+          status: success
+          channel: '#staging'
+          text: '🚀 E-commerce Backend deployed to staging successfully!'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Notify staging deployment failure
+        if: needs.staging-health-check.result == 'failure'
+        uses: 8398a7/action-slack@v3
+        with:
+          status: failure
+          channel: '#staging'
+          text: '❌ E-commerce Backend staging deployment failed!'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

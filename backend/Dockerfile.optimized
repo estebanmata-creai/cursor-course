@@ -1,0 +1,200 @@
+# =============================================================================
+# Optimized Multi-stage Dockerfile for E-commerce Backend
+# =============================================================================
+# Features:
+# - Python 3.11 Alpine for minimal size
+# - Multi-stage build with dependency optimization
+# - Security hardening with distroless final stage
+# - Layer caching optimization
+# - Non-root user with minimal privileges
+# - Health checks and monitoring
+# =============================================================================
+
+# =============================================================================
+# Stage 1: Build Dependencies (Alpine)
+# =============================================================================
+FROM python:3.11-alpine as build-deps
+
+# Install build dependencies
+RUN apk add --no-cache --virtual .build-deps \
+    gcc \
+    musl-dev \
+    libffi-dev \
+    openssl-dev \
+    postgresql-dev \
+    && rm -rf /var/cache/apk/*
+
+# Set environment variables for build
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_DEPS=1
+
+# Create virtual environment
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Copy requirements and install dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir -r requirements.txt
+
+# =============================================================================
+# Stage 2: Runtime Dependencies (Alpine)
+# =============================================================================
+FROM python:3.11-alpine as runtime-deps
+
+# Install only runtime dependencies
+RUN apk add --no-cache \
+    libpq \
+    curl \
+    ca-certificates \
+    && rm -rf /var/cache/apk/*
+
+# Create non-root user with minimal privileges
+RUN addgroup -g 1001 -S appgroup && \
+    adduser -S appuser -u 1001 -G appgroup -h /app -s /bin/sh
+
+# Set working directory
+WORKDIR /app
+
+# Copy virtual environment from build stage
+COPY --from=build-deps /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# =============================================================================
+# Stage 3: Development Environment
+# =============================================================================
+FROM runtime-deps as development
+
+# Install development tools
+RUN apk add --no-cache \
+    git \
+    bash \
+    && rm -rf /var/cache/apk/*
+
+# Copy application code
+COPY --chown=appuser:appgroup . .
+
+# Switch to non-root user
+USER appuser
+
+# Expose port
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# Development command
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+# =============================================================================
+# Stage 4: Production Dependencies (Minimal)
+# =============================================================================
+FROM runtime-deps as production-deps
+
+# Copy only production requirements
+COPY requirements.txt .
+RUN pip install --no-cache-dir --no-deps \
+    fastapi==0.104.1 \
+    uvicorn[standard]==0.24.0 \
+    pydantic==2.5.0 \
+    python-multipart==0.0.6 \
+    sqlalchemy==2.0.23 \
+    aiosqlite==0.19.0 \
+    alembic==1.13.0 \
+    pyjwt==2.8.0 \
+    bcrypt==4.1.2 \
+    python-dotenv==1.0.0
+
+# =============================================================================
+# Stage 5: Production Application (Distroless)
+# =============================================================================
+FROM gcr.io/distroless/python3-debian11 as production
+
+# Copy virtual environment
+COPY --from=production-deps /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Copy application code
+COPY --chown=nonroot:nonroot . /app
+WORKDIR /app
+
+# Remove development files
+RUN find . -type f -name "*.pyc" -delete && \
+    find . -type d -name "__pycache__" -delete && \
+    rm -rf tests/ scripts/ .github/ .coveragerc pytest.ini
+
+# Switch to non-root user
+USER nonroot
+
+# Expose port
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD ["/opt/venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+
+# Production command
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+
+# =============================================================================
+# Stage 6: Testing Environment
+# =============================================================================
+FROM runtime-deps as testing
+
+# Install testing dependencies
+RUN pip install --no-cache-dir \
+    pytest==7.4.3 \
+    pytest-asyncio==0.21.1 \
+    pytest-cov==4.1.0 \
+    pytest-mock==3.12.0 \
+    httpx==0.25.2 \
+    factory-boy==3.3.0 \
+    faker==20.1.0
+
+# Copy application code
+COPY --chown=appuser:appgroup . .
+
+# Switch to non-root user
+USER appuser
+
+# Run tests
+CMD ["python", "-m", "pytest", "tests/", "-v", "--cov=src", "--cov-report=html"]
+
+# =============================================================================
+# Stage 7: Security Scan (Optional)
+# =============================================================================
+FROM runtime-deps as security-scan
+
+# Install security scanning tools
+RUN apk add --no-cache \
+    bandit \
+    safety \
+    && rm -rf /var/cache/apk/*
+
+# Copy application code
+COPY . .
+
+# Run security scans
+RUN bandit -r src/ -f json -o bandit-report.json && \
+    safety check --json --output safety-report.json
+
+# =============================================================================
+# Build Arguments and Labels
+# =============================================================================
+ARG BUILD_DATE
+ARG VERSION=1.0.0
+ARG VCS_REF
+ARG PYTHON_VERSION=3.11
+
+LABEL maintainer="E-commerce Team" \
+      version=$VERSION \
+      description="Optimized E-commerce Backend with Clean Architecture" \
+      org.label-schema.build-date=$BUILD_DATE \
+      org.label-schema.version=$VERSION \
+      org.label-schema.vcs-ref=$VCS_REF \
+      org.label-schema.schema-version="1.0" \
+      python.version=$PYTHON_VERSION

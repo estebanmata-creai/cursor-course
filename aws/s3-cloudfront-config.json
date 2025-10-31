@@ -1,0 +1,286 @@
+{
+  "s3_buckets": {
+    "staging": {
+      "name": "ecommerce-frontend-staging",
+      "region": "us-east-1",
+      "website_configuration": {
+        "index_document": "index.html",
+        "error_document": "index.html"
+      },
+      "cors_configuration": {
+        "cors_rules": [
+          {
+            "allowed_origins": ["*"],
+            "allowed_methods": ["GET", "HEAD"],
+            "allowed_headers": ["*"],
+            "max_age_seconds": 3000
+          }
+        ]
+      },
+      "bucket_policy": {
+        "version": "2012-10-17",
+        "statement": [
+          {
+            "sid": "PublicReadGetObject",
+            "effect": "Allow",
+            "principal": "*",
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::ecommerce-frontend-staging/*"
+          }
+        ]
+      }
+    },
+    "production": {
+      "name": "ecommerce-frontend-production",
+      "region": "us-east-1",
+      "website_configuration": {
+        "index_document": "index.html",
+        "error_document": "index.html"
+      },
+      "cors_configuration": {
+        "cors_rules": [
+          {
+            "allowed_origins": ["*"],
+            "allowed_methods": ["GET", "HEAD"],
+            "allowed_headers": ["*"],
+            "max_age_seconds": 3000
+          }
+        ]
+      },
+      "bucket_policy": {
+        "version": "2012-10-17",
+        "statement": [
+          {
+            "sid": "PublicReadGetObject",
+            "effect": "Allow",
+            "principal": "*",
+            "action": "s3:GetObject",
+            "resource": "arn:aws:s3:::ecommerce-frontend-production/*"
+          }
+        ]
+      }
+    }
+  },
+  "cloudfront_distributions": {
+    "staging": {
+      "distribution_id": "E1234567890ABC",
+      "domain_name": "d1234567890abc.cloudfront.net",
+      "origins": [
+        {
+          "domain_name": "ecommerce-frontend-staging.s3.amazonaws.com",
+          "origin_id": "S3-ecommerce-frontend-staging",
+          "s3_origin_config": {
+            "origin_access_identity": "origin-access-identity/cloudfront/E1234567890ABC"
+          }
+        }
+      ],
+      "default_cache_behavior": {
+        "target_origin_id": "S3-ecommerce-frontend-staging",
+        "viewer_protocol_policy": "redirect-to-https",
+        "allowed_methods": ["GET", "HEAD"],
+        "cached_methods": ["GET", "HEAD"],
+        "compress": true,
+        "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+      },
+      "cache_behaviors": [
+        {
+          "path_pattern": "*.js",
+          "target_origin_id": "S3-ecommerce-frontend-staging",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.css",
+          "target_origin_id": "S3-ecommerce-frontend-staging",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.png",
+          "target_origin_id": "S3-ecommerce-frontend-staging",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.jpg",
+          "target_origin_id": "S3-ecommerce-frontend-staging",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.svg",
+          "target_origin_id": "S3-ecommerce-frontend-staging",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        }
+      ],
+      "custom_error_responses": [
+        {
+          "error_code": 403,
+          "response_code": 200,
+          "response_page_path": "/index.html"
+        },
+        {
+          "error_code": 404,
+          "response_code": 200,
+          "response_page_path": "/index.html"
+        }
+      ],
+      "price_class": "PriceClass_100",
+      "enabled": true,
+      "http_version": "http2",
+      "is_ipv6_enabled": true,
+      "comment": "E-commerce Frontend Staging Distribution"
+    },
+    "production": {
+      "distribution_id": "E9876543210XYZ",
+      "domain_name": "d9876543210xyz.cloudfront.net",
+      "origins": [
+        {
+          "domain_name": "ecommerce-frontend-production.s3.amazonaws.com",
+          "origin_id": "S3-ecommerce-frontend-production",
+          "s3_origin_config": {
+            "origin_access_identity": "origin-access-identity/cloudfront/E9876543210XYZ"
+          }
+        }
+      ],
+      "default_cache_behavior": {
+        "target_origin_id": "S3-ecommerce-frontend-production",
+        "viewer_protocol_policy": "redirect-to-https",
+        "allowed_methods": ["GET", "HEAD"],
+        "cached_methods": ["GET", "HEAD"],
+        "compress": true,
+        "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+      },
+      "cache_behaviors": [
+        {
+          "path_pattern": "*.js",
+          "target_origin_id": "S3-ecommerce-frontend-production",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.css",
+          "target_origin_id": "S3-ecommerce-frontend-production",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.png",
+          "target_origin_id": "S3-ecommerce-frontend-production",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.jpg",
+          "target_origin_id": "S3-ecommerce-frontend-production",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        },
+        {
+          "path_pattern": "*.svg",
+          "target_origin_id": "S3-ecommerce-frontend-production",
+          "viewer_protocol_policy": "redirect-to-https",
+          "allowed_methods": ["GET", "HEAD"],
+          "cached_methods": ["GET", "HEAD"],
+          "compress": true,
+          "cache_policy_id": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          "ttl": {
+            "default_ttl": 31536000,
+            "max_ttl": 31536000,
+            "min_ttl": 0
+          }
+        }
+      ],
+      "custom_error_responses": [
+        {
+          "error_code": 403,
+          "response_code": 200,
+          "response_page_path": "/index.html"
+        },
+        {
+          "error_code": 404,
+          "response_code": 200,
+          "response_page_path": "/index.html"
+        }
+      ],
+      "price_class": "PriceClass_All",
+      "enabled": true,
+      "http_version": "http2",
+      "is_ipv6_enabled": true,
+      "comment": "E-commerce Frontend Production Distribution"
+    }
+  }
+}

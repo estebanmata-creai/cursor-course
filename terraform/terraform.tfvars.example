@@ -1,0 +1,104 @@
+# =============================================================================
+# Terraform Variables Example for E-commerce Infrastructure
+# =============================================================================
+# Copy this file to terraform.tfvars and customize the values
+# =============================================================================
+
+# =============================================================================
+# General Configuration
+# =============================================================================
+
+project_name = "ecommerce"
+environment  = "production"
+aws_region   = "us-east-1"
+owner        = "DevOps Team"
+domain_name  = "yourdomain.com"
+
+# =============================================================================
+# VPC Configuration
+# =============================================================================
+
+vpc_cidr = "10.0.0.0/16"
+
+public_subnet_cidrs = [
+  "10.0.1.0/24",
+  "10.0.2.0/24",
+  "10.0.3.0/24"
+]
+
+private_subnet_cidrs = [
+  "10.0.11.0/24",
+  "10.0.12.0/24",
+  "10.0.13.0/24"
+]
+
+# =============================================================================
+# Security Group Configuration
+# =============================================================================
+
+alb_ingress_cidr_blocks = ["0.0.0.0/0"]
+alb_ingress_ports      = [80, 443]
+ecs_ingress_ports      = [8000]
+
+# =============================================================================
+# Database Configuration
+# =============================================================================
+
+database_name     = "ecommerce"
+database_username = "ecommerce_user"
+
+rds_instance_class    = "db.t3.micro"
+rds_allocated_storage = 20
+rds_storage_type      = "gp2"
+rds_backup_retention_period = 7
+rds_backup_window     = "03:00-04:00"
+rds_maintenance_window = "sun:04:00-sun:05:00"
+rds_monitoring_interval = 60
+rds_multi_az = false
+
+# =============================================================================
+# Redis Configuration
+# =============================================================================
+
+redis_node_type           = "cache.t3.micro"
+redis_num_cache_nodes     = 1
+redis_snapshot_retention_limit = 5
+redis_snapshot_window     = "03:00-05:00"
+
+# =============================================================================
+# ECS Configuration
+# =============================================================================
+
+container_name  = "ecommerce-backend"
+container_image = "ghcr.io/your-org/ecommerce/backend:latest"
+container_port  = 8000
+
+ecs_task_cpu    = 1024
+ecs_task_memory = 2048
+ecs_min_capacity = 1
+ecs_max_capacity = 10
+ecs_target_cpu_utilization = 70
+ecs_target_memory_utilization = 80
+
+# =============================================================================
+# Load Balancer Configuration
+# =============================================================================
+
+health_check_path = "/health"
+ssl_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012"
+
+# =============================================================================
+# Logging Configuration
+# =============================================================================
+
+log_retention_days = 30
+
+# =============================================================================
+# Additional Tags
+# =============================================================================
+
+additional_tags = {
+  CostCenter = "Engineering"
+  Project    = "E-commerce Platform"
+  Team       = "Backend Team"
+}
